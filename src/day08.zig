@@ -1,9 +1,9 @@
 const std = @import("std");
 
-const zbench = @import("zbench");
+const bench = @import("bench.zig");
 
-const input = std.mem.trimRight(u8, @embedFile("day08.txt"), "\n");
-const input_test = std.mem.trimRight(u8, @embedFile("day08_test.txt"), "\n");
+const input = std.mem.trim(u8, @embedFile("day08.txt"), "\n");
+const input_test = std.mem.trim(u8, @embedFile("day08_test.txt"), "\n");
 
 const Pos = struct {
     x: i64,
@@ -168,7 +168,7 @@ fn day08(data: []const u8, comptime max_pairs: usize) !usize {
 
     // At this point, the shortest pairs are connected to a root
     // Check each element and classify them in dsu (i.e, measure the number of members in each set)
-    var seen = [_]bool{false} ** 1000;
+    var seen: [1000]bool = std.mem.zeroes([1000]bool);
     var sizes_buffer: [1000]usize = undefined;
     var sizes = std.ArrayList(usize).initBuffer(&sizes_buffer);
     for (0..poss.items.len) |i| {
@@ -242,33 +242,17 @@ fn day08p2(data: []const u8) !usize {
 }
 
 pub fn main() !void {
-    var timer = try std.time.Timer.start();
+    var io_threaded = std.Io.Threaded.init_single_threaded;
+    const io = io_threaded.io();
+    const start = std.Io.Timestamp.now(io, .awake);
     const result_p1 = try day08(input, 1000);
-    const p1_time = timer.lap();
+    const p1_time = start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds;
     const result_p2 = try day08p2(input);
-    const p2_time = timer.read();
+    const p2_time = start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds;
     std.debug.print("day08 p1: {} in {}ns\n", .{ result_p1, p1_time });
     std.debug.print("day08 p2: {} in {}ns\n", .{ result_p2, p2_time });
-
-    var bench = zbench.Benchmark.init(std.heap.page_allocator, .{
-        .iterations = 5,
-    });
-    defer bench.deinit();
-    try bench.add("day08 p1", struct {
-        pub fn call(_: std.mem.Allocator) void {
-            _ = day08(input, 1000) catch unreachable;
-        }
-    }.call, .{});
-    try bench.add("day08 p2", struct {
-        pub fn call(_: std.mem.Allocator) void {
-            _ = day08p2(input) catch unreachable;
-        }
-    }.call, .{});
-    var stdout_buffer: [1024]u8 = undefined;
-    var stdout_writer = std.fs.File.stdout().writer(&stdout_buffer);
-    const stdout = &stdout_writer.interface;
-    try bench.run(stdout);
-    try stdout.flush();
+    try bench.run(std.heap.page_allocator, io, "day08 p1", day08, .{ input, 1000 });
+    try bench.run(std.heap.page_allocator, io, "day08 p2", day08p2, .{input});
 }
 
 test "day08" {

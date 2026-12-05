@@ -1,9 +1,9 @@
 const std = @import("std");
 
-const zbench = @import("zbench");
+const bench = @import("bench.zig");
 
-const input = std.mem.trimRight(u8, @embedFile("day10.txt"), "\n");
-const input_test = std.mem.trimRight(u8, @embedFile("day10_test.txt"), "\n");
+const input = std.mem.trim(u8, @embedFile("day10.txt"), "\n");
+const input_test = std.mem.trim(u8, @embedFile("day10_test.txt"), "\n");
 
 /// scanNumber scans a number in a string. Much more efficient than std.fmt.parseInt
 /// since we ignore '-' and other characters that could define a number (like hex, etc...).
@@ -327,35 +327,21 @@ fn day10p2(allocator: std.mem.Allocator, data: []const u8) !usize {
     return acc;
 }
 
+fn bench10P2(allocator: std.mem.Allocator) !usize {
+    return day10p2(allocator, input);
+}
 pub fn main() !void {
-    var timer = try std.time.Timer.start();
+    var io_threaded = std.Io.Threaded.init_single_threaded;
+    const io = io_threaded.io();
+    const start = std.Io.Timestamp.now(io, .awake);
     const result_p1 = try day10(input);
-    const p1_time = timer.lap();
+    const p1_time = start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds;
     const result_p2 = try day10p2(std.heap.page_allocator, input);
-    const p2_time = timer.read();
+    const p2_time = start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds;
     std.debug.print("day10 p1: {} in {}ns\n", .{ result_p1, p1_time });
     std.debug.print("day10 p2: {} in {}ns\n", .{ result_p2, p2_time });
-
-    var bench = zbench.Benchmark.init(std.heap.page_allocator, .{
-        .iterations = 5,
-        .track_allocations = true,
-    });
-    defer bench.deinit();
-    try bench.add("day10 p1", struct {
-        pub fn call(_: std.mem.Allocator) void {
-            _ = day10(input) catch unreachable;
-        }
-    }.call, .{});
-    try bench.add("day10 p2", struct {
-        pub fn call(allocator: std.mem.Allocator) void {
-            _ = day10p2(allocator, input) catch unreachable;
-        }
-    }.call, .{});
-    var stdout_buffer: [1024]u8 = undefined;
-    var stdout_writer = std.fs.File.stdout().writer(&stdout_buffer);
-    const stdout = &stdout_writer.interface;
-    try bench.run(stdout);
-    try stdout.flush();
+    try bench.run(std.heap.page_allocator, io, "day10 p1", day10, .{input});
+    try bench.run(std.heap.page_allocator, io, "day10 p2", bench10P2, .{std.heap.page_allocator});
 }
 
 test "day10" {

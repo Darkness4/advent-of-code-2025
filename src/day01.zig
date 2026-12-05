@@ -1,9 +1,9 @@
 const std = @import("std");
 
-const zbench = @import("zbench");
+const bench = @import("bench.zig");
 
-const input = std.mem.trimRight(u8, @embedFile("day01.txt"), "\n");
-const input_test = std.mem.trimRight(u8, @embedFile("day01_test.txt"), "\n");
+const input = std.mem.trim(u8, @embedFile("day01.txt"), "\n");
+const input_test = std.mem.trim(u8, @embedFile("day01_test.txt"), "\n");
 
 /// scanNumber scans a number in a string. Much more efficient than std.fmt.parseInt
 /// since we ignore '-' and other characters that could define a number (like hex, etc...).
@@ -64,31 +64,17 @@ fn day01p2(data: []const u8) !usize {
 }
 
 pub fn main() !void {
-    var timer = try std.time.Timer.start();
+    var io_threaded = std.Io.Threaded.init_single_threaded;
+    const io = io_threaded.io();
+    const start = std.Io.Timestamp.now(io, .awake);
     const result_p1 = try day01(input);
-    const p1_time = timer.lap();
+    const p1_time = start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds;
     const result_p2 = try day01p2(input);
-    const p2_time = timer.read();
+    const p2_time = start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds;
     std.debug.print("day01 p1: {} in {}ns\n", .{ result_p1, p1_time });
     std.debug.print("day01 p2: {} in {}ns\n", .{ result_p2, p2_time });
-
-    var bench = zbench.Benchmark.init(std.heap.page_allocator, .{});
-    defer bench.deinit();
-    try bench.add("day01 p1", struct {
-        pub fn call(_: std.mem.Allocator) void {
-            _ = day01(input) catch unreachable;
-        }
-    }.call, .{});
-    try bench.add("day01 p2", struct {
-        pub fn call(_: std.mem.Allocator) void {
-            _ = day01p2(input) catch unreachable;
-        }
-    }.call, .{});
-    var stdout_buffer: [1024]u8 = undefined;
-    var stdout_writer = std.fs.File.stdout().writer(&stdout_buffer);
-    const stdout = &stdout_writer.interface;
-    try bench.run(stdout);
-    try stdout.flush();
+    try bench.run(std.heap.page_allocator, io, "day01 p1", day01, .{input});
+    try bench.run(std.heap.page_allocator, io, "day01 p2", day01p2, .{input});
 }
 
 test "day01" {

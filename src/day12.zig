@@ -1,8 +1,8 @@
 const std = @import("std");
 
-const zbench = @import("zbench");
+const bench = @import("bench.zig");
 
-const input = std.mem.trimRight(u8, @embedFile("day12.txt"), "\n");
+const input = std.mem.trim(u8, @embedFile("day12.txt"), "\n");
 
 /// scanNumber scans a number in a string. Much more efficient than std.fmt.parseInt
 /// since we ignore '-' and other characters that could define a number (like hex, etc...).
@@ -50,21 +50,11 @@ fn day12(data: []const u8) !usize {
 }
 
 pub fn main() !void {
-    var timer = try std.time.Timer.start();
+    var io_threaded = std.Io.Threaded.init_single_threaded;
+    const io = io_threaded.io();
+    const start = std.Io.Timestamp.now(io, .awake);
     const result_p1 = try day12(input);
-    const p1_time = timer.lap();
+    const p1_time = start.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds;
     std.debug.print("day12 p1: {} in {}ns\n", .{ result_p1, p1_time });
-
-    var bench = zbench.Benchmark.init(std.heap.page_allocator, .{});
-    defer bench.deinit();
-    try bench.add("day12 p1", struct {
-        pub fn call(_: std.mem.Allocator) void {
-            _ = day12(input) catch unreachable;
-        }
-    }.call, .{});
-    var stdout_buffer: [1024]u8 = undefined;
-    var stdout_writer = std.fs.File.stdout().writer(&stdout_buffer);
-    const stdout = &stdout_writer.interface;
-    try bench.run(stdout);
-    try stdout.flush();
+    try bench.run(std.heap.page_allocator, io, "day12 p1", day12, .{input});
 }

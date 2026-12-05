@@ -1,56 +1,62 @@
 const std = @import("std");
 
-// Learn: https://ziglang.org/learn/build-system/
-// Ref: https://ziglang.org/documentation/master/#Zig-Build-System/
 pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{
-        .preferred_optimize_mode = .ReleaseFast,
-    });
+    // Default to ReleaseFast; override with -Doptimize=Debug etc.
+    const optimize = b.option(std.builtin.Optimize, "optimize", "Prioritize performance, safety, or binary size") orelse .fast;
 
-    const zbench_module = b.dependency("zbench", .{ .target = target, .optimize = optimize }).module("zbench");
-
-    const days = [_][]const u8{
-        "day01",
-        "day02",
-        "day03",
-        "day04",
-        "day05",
-        "day06",
-        "day07",
-        "day08",
-        "day09",
-        "day10",
-        "day11",
-        "day12",
-    };
+    // Discover src/*.zig at build time so new days need no build.zig edit.
+    const io = b.graph.io;
+    var src_dir = std.Io.Dir.cwd().openDir(io, "src", .{ .iterate = true }) catch @panic("cannot open src directory");
+    var days: [26][]const u8 = undefined;
+    var day_count: usize = 0;
+    var it = src_dir.iterate();
+    while (try it.next(io)) |entry| {
+        if (entry.kind != .file) continue;
+        const name = entry.name;
+        if (std.mem.eql(u8, name, "bench.zig")) continue; // helper module, not a day
+        if (!std.mem.endsWith(u8, name, ".zig")) continue;
+        days[day_count] = b.dupe(name[0 .. name.len - ".zig".len]);
+        day_count += 1;
+    }
+    std.mem.sort([]const u8, days[0..day_count], {}, struct {
+        fn lessThan(_: void, lhs: []const u8, rhs: []const u8) bool {
+            return std.mem.order(u8, lhs, rhs) == .lt;
+        }
+    }.lessThan);
 
     const test_run = b.step("test", "Run unit tests");
     const all_run = b.step("all", "Run all");
+    // Chain the "all" runs so days execute sequentially in ASC order
+    // (independent steps would otherwise be scheduled arbitrarily).
+    var prev_all: ?*std.Build.Step = null;
 
-    var day_run_desc_buf: [24]u8 = undefined;
-    var source_path_buf: [24]u8 = undefined;
-    for (days) |day| {
+    for (days[0..day_count]) |day| {
         const mod = b.createModule(.{
-            .root_source_file = b.path(try std.fmt.bufPrint(&source_path_buf, "src/{s}.zig", .{day})),
+            .root_source_file = b.path(b.fmt("src/{s}.zig", .{day})),
             .optimize = optimize,
             .target = target,
         });
-        const day_exe = b.addExecutable(.{
+        const exe = b.addExecutable(.{
             .name = day,
             .root_module = mod,
         });
-        day_exe.root_module.addImport("zbench", zbench_module);
-        const day_run = b.step(day, try std.fmt.bufPrint(&day_run_desc_buf, "Run {s}", .{day}));
-        b.installArtifact(day_exe);
-        day_run.dependOn(&(b.addRunArtifact(day_exe)).step);
-        all_run.dependOn(day_run);
+        b.installArtifact(exe);
+
+        const day_run = b.step(day, b.fmt("Run {s}", .{day}));
+        day_run.dependOn(&b.addRunArtifact(exe).step);
+
+        const all_day = b.addRunArtifact(exe);
+        if (prev_all) |prev| all_day.step.dependOn(prev);
+        prev_all = &all_day.step;
+        all_run.dependOn(&all_day.step);
 
         const day_test = b.addTest(.{
             .name = day,
-            .root_module = day_exe.root_module,
+            .root_module = mod,
         });
-        day_test.root_module.addImport("zbench", zbench_module);
-        test_run.dependOn(&(b.addRunArtifact(day_test)).step);
+        test_run.dependOn(&b.addRunArtifact(day_test).step);
     }
 }
+
+
